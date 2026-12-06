@@ -19,6 +19,12 @@ See the [PnP-COPRA guide](../docs/pnp_copra.md) for commands.
 pilot results, and stock-solver verification. The reference CSV is provided
 to audit the reported statistics without rerunning retrieval.
 
+`flow_adaptation_benchmark.py` extends the frozen TG-FROG model to twelve measurement
+schemes beyond its training distribution through the retraining-free sampler detailed in
+the [adaptation guide](../docs/flow_adaptation.md), benchmarked against COPRA, PnP-COPRA,
+PCGPA, PIE, Levenberg-Marquardt and line-search FROG. `flow_adaptation_settings.py` holds
+every setting of that run, which requires Linux, a GPU and many CPU cores.
+
 To plot the paper's 20 selected synthetic examples, use:
 
 ```bash

@@ -167,11 +167,95 @@ runner and saved results are described in the [PnP-COPRA guide](docs/pnp_copra.m
 See [paper results and evaluation](docs/reproducibility.md) for the experimental
 results and metric definitions.
 
+## Adapt to a new measurement without retraining
+
+COPRA Flow is trained on TG-FROG, yet the same frozen network can be extended to measurement
+schemes beyond its training distribution: SHG- and PG-FROG, interferometric FROG, time-domain
+ptychography, MIIPS and chirp scans. The extension requires neither retraining nor new
+training data, and is confined entirely to the sampler.
+
+The flow transports a point $x_s = (1-s)\,x_0 + s\,x_1$ from the COPRA field $x_0$ to the
+clean pulse $x_1$, with a velocity governed by a single quantity, the running estimate of
+the clean pulse:
+
+```math
+v(x_s, s, T) = \frac{\hat E - x_s}{1-s}, \qquad \hat E = \mathbb{E}\left[\,x_1 \mid x_s, T\,\right].
+```
+
+For a measurement $m$ with forward model $\mathcal{A}_m$ and noise $\sigma$, Bayes' rule
+factorizes the distribution of the clean pulse into what the network has learned and what
+has been measured:
+
+```math
+p(x_1 \mid x_s, T, m) \;\propto\; p(x_1 \mid x_s)\,
+\exp\!\left( -\frac{\lVert T - \mu\,\mathcal{A}_m(x_1) \rVert^2}{2\sigma^2} \right).
+```
+
+The measurement enters through the second factor alone. Approximating the first factor as a
+Gaussian centered on the measurement-free estimate
+$\hat E_{\mathrm{prior}} = x_s + (1-s)\,v_{\mathrm{prior}}$ with spread
+$\Sigma_s = \sigma_0^2 (1-s)^2 I$, and linearizing $\mathcal{A}_m$ about that estimate with
+Jacobian $J_m$, yields a Kalman update of the estimate and, with it, the adapted velocity:
+
+```math
+v_m(x_s, s, T) \;\approx\; v_{\mathrm{prior}}(x_s, s) \;+\; \frac{1}{1-s}\,
+\Sigma_s J_m^{H} \left( J_m \Sigma_s J_m^{H} + \sigma^2 I \right)^{-1}
+\left[\, T - \mu\,\mathcal{A}_m(\hat E_{\mathrm{prior}}) \,\right].
+```
+
+A new measurement scheme is thereby accommodated through $\mathcal{A}_m$ alone. The system
+is solved matrix-free by conjugate gradients, leveraging automatic differentiation of the
+forward model for the products with $J_m$.
+
+Since the network is conditioned on a TG trace, the prior velocity is not directly
+accessible. It is, however, exactly the trained velocity averaged over the TG traces that
+are plausible for the current point:
+
+```math
+v_{\mathrm{prior}}(x_s, s) = \mathbb{E}_{\,T_{\mathrm{TG}} \sim p(T_{\mathrm{TG}} \mid x_s)}
+\left[\, v_\theta(x_s, s, T_{\mathrm{TG}}) \,\right].
+```
+
+We estimate this average in two ways: recursively, by conditioning the network on the TG
+trace of its own estimate at fixed $x_s$ and $s$,
+
+```math
+\hat E^{(k+1)} = x_s + (1-s)\, v_\theta\!\left( x_s,\, s,\; \mathcal{A}_{\mathrm{TG}}(\hat E^{(k)}) + \eta \right),
+\qquad \hat E^{(0)} = x_s ,
+```
+
+or empirically, by averaging over real TG traces of neighboring training pulses (a data
+bank). In both cases, the new measurement informs the sampler exclusively through the
+correction term.
+
+The approach is corroborated on twelve simulated schemes unseen during training, using 250
+held-out validation pulses and a single trust setting per scheme, calibrated on separate
+training pulses:
+
+| Mean pulse MAE over twelve new schemes ↓ | |
+| --- | ---: |
+| COPRA | 0.356 |
+| Best classical algorithm per scheme | 0.342 |
+| Frozen network, new trace fed as if it were TG | 0.237 |
+| Prior velocity only | 0.090 |
+| **Adapted flow** (recursion and data bank) | **0.073** |
+| Native COPRA Flow on TG-FROG, same pulses | 0.075 |
+
+```bash
+uv run python reproduction/flow_adaptation_benchmark.py
+```
+
+The [adaptation guide](docs/flow_adaptation.md) details the full derivation, the per-scheme
+results, the settings, and the requirements for extending the method to a measurement of
+your own. These results are derived from simulated traces; validation on experimental traces
+of the new schemes remains to be carried out.
+
 ## Where to find things
 
 - [Source code](src/pnp_copra): dataset generation, retrieval, training, and inference.
 - [Configurations](configs): settings for generation, training, and inference.
 - [Benchmarks](reproduction): evaluation scripts, fixed splits, and reference results.
+- [Adaptation to new measurements](docs/flow_adaptation.md): retraining-free extension of the frozen model to other measurement schemes.
 - [Documentation](docs): input formats, usage guides, and scientific conventions.
 - [Tests](tests): run with `uv run pytest -q`.
 
